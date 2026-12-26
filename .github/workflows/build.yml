@@ -19,6 +19,7 @@ on:
         description: Icon Image URL (optional, leave empty to use repo logo.jpg)
         required: false
         default: ''
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,6 +35,12 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: "yes"
+          log-accepted-android-sdk-licenses: "false"
+
+      - name: Accept SDK licenses
+        run: yes | sdkmanager --licenses
 
       - name: Cache Gradle dependencies
         uses: actions/cache@v4
@@ -150,7 +157,10 @@ jobs:
             [ -z "$ABI" ] && continue
             OUT="/tmp/signed/${SAFE}_${VER}_${ABI}.apk"
             $ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign -v -p 4 "$APK" /tmp/aligned_${ABI}.apk
-            $ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner sign               --ks /tmp/release.keystore --ks-pass "pass:$KS_PASS"               --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASS"               --out "$OUT" /tmp/aligned_${ABI}.apk
+            $ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner sign \
+              --ks /tmp/release.keystore --ks-pass "pass:$KS_PASS" \
+              --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASS" \
+              --out "$OUT" /tmp/aligned_${ABI}.apk
             $ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner verify "$OUT"
             echo "Signed: $OUT"
             FOUND=1
@@ -162,6 +172,7 @@ jobs:
           ls -la /tmp/signed/
           echo "SIGNED_DIR=/tmp/signed" >> $GITHUB_ENV
           echo "APK_NAME=${SAFE}_${VER}" >> $GITHUB_ENV
+
       - name: Upload arm64 APK
         uses: actions/upload-artifact@v4
         with:
