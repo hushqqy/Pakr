@@ -27,18 +27,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: 清除冲突的 SDK 环境变量
+        run: |
+          echo "ANDROID_SDK_ROOT=" >> $GITHUB_ENV
+          unset ANDROID_SDK_ROOT
+
       - uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: temurin
           cache: gradle
 
-      - name: Unset conflicting SDK env
-        run: |
-          unset ANDROID_SDK_ROOT
-          echo "ANDROID_SDK_ROOT=" >> $GITHUB_ENV
-
-      - name: Install Android SDK manually
+      - name: 安装 Android SDK
         run: |
           set -e
           CMDLINE_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-8512546_latest.zip"
@@ -48,13 +48,12 @@ jobs:
           unzip -q cmdline.zip -d "$SDK_ROOT/cmdline-tools"
           mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
           export ANDROID_HOME="$SDK_ROOT"
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           echo "ANDROID_HOME=$SDK_ROOT" >> $GITHUB_ENV
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
           yes | sdkmanager --licenses
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Cache Gradle dependencies
+      - name: 缓存 Gradle
         uses: actions/cache@v4
         with:
           path: |
@@ -108,11 +107,10 @@ jobs:
                   os.rename(fpath, os.path.join(f'app/src/main/java/{pkg_path}', fname))
 
           replace_in_file('app/src/main/res/layout/activity_main.xml', {'com.webviewapp': pkg})
-
           print(f"PKG_PATH is: {pkg_path}")
           PY
 
-      - name: Ensure fallback launcher resources
+      - name: 备用图标资源
         run: |
           python3 - <<'PY'
           import base64, os
@@ -137,65 +135,3 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew assembleRelease --no-daemon
-
-      - name: Sign APK
-        env:
-          IN_APP_NAME: ${{ github.event.inputs.app_name }}
-          IN_VERSION_NAME: ${{ github.event.inputs.version_name }}
-        run: |
-          KS_B64="${{ secrets.KEYSTORE_BASE64 }}"
-          if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 --decode > /tmp/release.keystore
-            KS_PASS="${{ secrets.KEYSTORE_PASSWORD }}"
-            KEY_ALIAS="${{ secrets.KEY_ALIAS }}"
-            KEY_PASS="${{ secrets.KEY_PASSWORD }}"
-          else
-            keytool -genkey -v -keystore /tmp/release.keystore -alias debugkey -keyalg RSA -keysize 2048 -validity 3650 -storepass android -keypass android -dname "CN=Debug,O=Debug,C=US" -noprompt
-            KS_PASS="android"
-            KEY_ALIAS="debugkey"
-            KEY_PASS="android"
-          fi
-          BUILD_TOOLS=$(ls $ANDROID_HOME/build-tools/ | sort -V | tail -1)
-          SAFE=$(printf '%s' "$IN_APP_NAME" | tr -c 'A-Za-z0-9_-' '_')
-          VER="$IN_VERSION_NAME"
-          mkdir -p /tmp/signed
-          echo "=== Searching for split APK files ==="
-          find app/build -name '*.apk' 2>/dev/null || echo "No APK found in app/build"
-          FOUND=0
-          while IFS= read -r APK; do
-            [ -z "$APK" ] && continue
-            echo "Processing: $APK"
-            ABI=$(echo "$APK" | grep -oE 'arm64-v8a|armeabi-v7a' | head -1)
-            [ -z "$ABI" ] && continue
-            OUT="/tmp/signed/${SAFE}_${VER}_${ABI}.apk"
-            $ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign -v -p 4 "$APK" /tmp/aligned_${ABI}.apk
-            $ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner sign \
-              --ks /tmp/release.keystore --ks-pass "pass:$KS_PASS" \
-              --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASS" \
-              --out "$OUT" /tmp/aligned_${ABI}.apk
-            $ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner verify "$OUT"
-            echo "Signed: $OUT"
-            FOUND=1
-          done < <(find app/build -type f \( -name '*arm64-v8a*release*.apk' -o -name '*armeabi-v7a*release*.apk' -o -path '*/release/*arm64-v8a*.apk' -o -path '*/release/*armeabi-v7a*.apk' \) 2>/dev/null)
-          if [ "$FOUND" -ne 1 ]; then
-            echo "No split ABI APKs found" >&2
-            exit 1
-          fi
-          ls -la /tmp/signed/
-          echo "SIGNED_DIR=/tmp/signed" >> $GITHUB_ENV
-          echo "APK_NAME=${SAFE}_${VER}" >> $GITHUB_ENV
-      - name: Upload arm64 APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.APK_NAME }}_arm64-v8a
-          path: ${{ env.SIGNED_DIR }}/*arm64-v8a*.apk
-          if-no-files-found: warn
-          retention-days: 1
-
-      - name: Upload armeabi-v7a APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.APK_NAME }}_armeabi-v7a
-          path: ${{ env.SIGNED_DIR }}/*armeabi-v7a*.apk
-          if-no-files-found: warn
-          retention-days: 1
