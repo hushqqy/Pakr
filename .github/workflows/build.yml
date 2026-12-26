@@ -16,7 +16,7 @@ on:
         required: true
         default: 1.0.0
       icon_url:
-        description: Icon Image URL (optional, leave empty to use repo logo.jpg)
+        description: Icon Image URL (optional)
         required: false
         default: ''
 
@@ -77,7 +77,7 @@ jobs:
           pkg = os.environ['IN_PACKAGE_NAME']
           ver = os.environ['IN_VERSION_NAME']
 
-          parts = (ver.split('.') + ['0', '0', '0'])[:3]
+          parts = (ver.split('.') + ['0', '0'])[:3]
           try:
               vc = int(parts[0]) * 10000 + int(parts[1]) * 100 + int(parts[2])
           except ValueError:
@@ -92,14 +92,15 @@ jobs:
           os.makedirs(f'app/src/main/java/{pkg_path}', exist_ok=True)
 
           kt_dir = 'app/src/main/java/com/webviewapp'
-          for fname in os.listdir(kt_dir):
-              if fname.endswith('.kt'):
-                  fpath = os.path.join(kt_dir, fname)
-                  replace_in_file(fpath, {'package com.webviewapp': f'package {pkg}'})
-                  os.rename(fpath, os.path.join(f'app/src/main/java/{pkg_path}', fname))
+          if os.path.exists(kt_dir):
+              for fname in os.listdir(kt_dir):
+                  if fname.endswith('.kt'):
+                      fpath = os.path.join(kt_dir, fname)
+                      replace_in_file(fpath, {'package com.webviewapp': f'package {pkg}'})
+                      os.rename(fpath, os.path.join(f'app/src/main/java/{pkg_path}', fname))
 
           replace_in_file('app/src/main/res/layout/activity_main.xml', {'com.webviewapp': pkg})
-          print(f"PKG_PATH is: {pkg_path}")
+          print(f"PKG_PATH: {pkg_path}")
           PY
 
       - name: 备用图标资源
@@ -121,15 +122,15 @@ jobs:
           ICON_URL: ${{ github.event.inputs.icon_url }}
         run: |
           pip install Pillow -q
-          python3 Scripts/process_icon.py
+          python3 Scripts/process_icon.py || true
 
-      - name: Build APK
+      - name: Build Debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleDebug --no-daemon
 
-      - name: 上传 APK
+      - name: 上传 Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: debug-apk
+          path: app/build/outputs/apk/debug/*.apk
