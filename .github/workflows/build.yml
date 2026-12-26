@@ -35,9 +35,6 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          accept-android-sdk-licenses: "yes"
-          log-accepted-android-sdk-licenses: "false"
 
       - name: Accept SDK licenses
         run: yes | sdkmanager --licenses
@@ -188,3 +185,6 @@ jobs:
           path: ${{ env.SIGNED_DIR }}/*armeabi-v7a*.apk
           if-no-files-found: warn
           retention-days: 1
+
+        
+      
